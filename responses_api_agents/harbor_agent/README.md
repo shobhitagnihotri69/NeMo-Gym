@@ -521,6 +521,11 @@ contribution while tracking their rate in metrics.
 - **Singularity environment setup failure**: `upload_file` or `upload_dir` fails during
   container initialization (e.g., tmux_session uploads `get-asciinema-timestamp.sh` to
   `/tmp`). The trial raises `RuntimeError` before the agent runs any turns.
+  Harbor records it in `result.json` with no verifier result, and `/run` fails with
+  `HarborTrialStartError` instead of returning `reward=0.0` with an empty output. The same
+  holds for any other trial that failed before the agent's first step and was not verified
+  (a sandbox or tmux session that did not start), except an agent timeout or a first prompt
+  already over the context length, which are still scored.
 - **Unhandled exception in `run_harbor_job`**: `app.py` catches all exceptions, sets
   `output_items=[]` and `reward=0.0`.
 

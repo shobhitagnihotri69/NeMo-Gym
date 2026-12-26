@@ -111,6 +111,31 @@ class HarborAgentUtils:
         return f"{exception_type}: {exception_info.get('exception_message') or ''}"
 
     @staticmethod
+    def failure_before_first_turn(
+        trial_result: dict[str, Any] | None,
+        trajectory: dict[str, Any] | None,
+        agent_error_flags: dict[str, Any],
+    ) -> str | None:
+        """``"<exception type>: <message>"`` when the trial failed before the agent's first turn and has no verifier
+        result, else ``None``.
+
+        Such a trial (a sandbox or tmux session that did not start, a setup upload that failed) never reached the
+        model, so its missing reward is not a 0 the model earned. A trial with any agent step, a verifier result, an
+        agent timeout, or a prompt that was already over the context length is still scored.
+        """
+        if not trial_result or trial_result.get("verifier_result") is not None:
+            return None
+        exception_info = trial_result.get("exception_info") or {}
+        exception_type = exception_info.get("exception_type")
+        if not exception_type or exception_type == "AgentTimeoutError":
+            return None
+        if agent_error_flags.get("context_length_exceeded"):
+            return None
+        if any(step.get("source") == "agent" for step in (trajectory or {}).get("steps") or []):
+            return None
+        return f"{exception_type}: {exception_info.get('exception_message') or ''}"
+
+    @staticmethod
     def extract_reward(verifier_result: Optional[Dict[str, Any]]) -> float:
         """Extract reward from Harbor's VerifierResult.rewards dict.
 

@@ -142,6 +142,15 @@ class HarborVerifierSetupError(RuntimeError):
     """
 
 
+class HarborTrialStartError(RuntimeError):
+    """The Harbor trial failed before the agent's first turn (for example its sandbox or tmux session did not start),
+    so the model never ran and the trial was never measured.
+
+    ``/run`` fails with it instead of returning a reward of 0 with an empty output, as it does for
+    ``HarborVerifierSetupError``.
+    """
+
+
 def _find_trial_dir_with_result(job_dir: Path) -> Optional[Path]:
     if not job_dir.exists():
         return None
@@ -361,6 +370,9 @@ class HarborAgent(SimpleResponsesAPIAgent):
             setup_failure = HarborAgentUtils.verifier_setup_failure(trial_result)
             if setup_failure is not None:
                 raise HarborVerifierSetupError(f"{instance_id}: {setup_failure}")
+            start_failure = HarborAgentUtils.failure_before_first_turn(trial_result, trajectory, agent_error_flags)
+            if start_failure is not None:
+                raise HarborTrialStartError(f"{instance_id}: {start_failure}")
 
             response = HarborAgentUtils.get_default_response_object()
             response["model"] = policy_model_name

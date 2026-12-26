@@ -529,6 +529,56 @@ class TestApp:
         assert raised.type.__name__ == "HarborVerifierSetupError"
 
     @pytest.mark.parametrize(
+        "trajectory",
+        [None, _make_trajectory(steps=[_USER_STEP])],
+        ids=["no-trajectory", "no-agent-step"],
+    )
+    async def test_run_fails_when_the_trial_failed_before_the_agents_first_turn(self, trajectory):
+        # The sandbox's tmux session never started, so the model was never called. The /run fails instead of
+        # returning a reward of 0 with an empty output that would read as a model failure.
+        server = _make_server()
+        trial_result = {
+            **DEFAULT_TRIAL_RESULT,
+            "verifier_result": None,
+            "exception_info": {"exception_type": "RuntimeError", "exception_message": "Failed to start tmux session."},
+        }
+        with _harbor_run_mocks(trial_result=trial_result, trajectory=trajectory):
+            with pytest.raises(
+                RuntimeError, match="scientific::test_task_123: RuntimeError: Failed to start tmux session."
+            ) as raised:
+                await server.run(_make_run_request())
+        assert raised.type.__name__ == "HarborTrialStartError"
+
+    @pytest.mark.parametrize(
+        "exception_info, verifier_result, agent_error_flags, reward",
+        [
+            # The agent ran out of its time before its first turn: a scored 0, as any agent timeout.
+            ({"exception_type": "AgentTimeoutError", "exception_message": "timed out"}, None, None, 0.0),
+            # The first prompt was already over the context length: a scored 0, flagged as before.
+            (
+                {"exception_type": "ContextLengthExceededError", "exception_message": "too long"},
+                None,
+                {"context_length_exceeded": True},
+                0.0,
+            ),
+            # The verifier measured the task although the agent made no turn.
+            (None, {"rewards": {"reward": 0.0}}, None, 0.0),
+            ({"exception_type": "RuntimeError", "exception_message": "late"}, {"rewards": {"reward": 1.0}}, None, 1.0),
+        ],
+        ids=["agent-timeout", "context-length", "verified", "verified-despite-exception"],
+    )
+    async def test_run_keeps_scoring_a_trial_without_agent_turns_that_was_not_a_start_failure(
+        self, exception_info, verifier_result, agent_error_flags, reward
+    ):
+        server = _make_server()
+        trial_result = {**DEFAULT_TRIAL_RESULT, "verifier_result": verifier_result, "exception_info": exception_info}
+        with _harbor_run_mocks(trial_result=trial_result, trajectory=None, agent_error_flags=agent_error_flags):
+            response = await server.run(_make_run_request())
+
+        assert response.reward == reward
+        assert response.response.output == []
+
+    @pytest.mark.parametrize(
         "exception_info, verifier_result, reward, agent_timeout_error",
         [
             # The agent ran out of its time: a scored 0, flagged as before.

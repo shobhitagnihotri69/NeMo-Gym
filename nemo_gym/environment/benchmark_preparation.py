@@ -134,7 +134,10 @@ def _multiprocess_benchmark_prepare_fn(args):
         raise
     except Exception as exc:
         raise PreparationFailedError(prepare_module_path, "prepare", f"{type(exc).__name__}: {exc}") from exc
-    expected_output_fpath = Path(benchmark_config.dataset.jsonl_fpath).absolute()
+    # The file a run reads: a relative jsonl_fpath resolves under the working folder, then the install root. With Gym
+    # installed as a package, a shipped benchmark's preparer writes beside itself under the install root, where a run
+    # from a folder that holds no copy reads it.
+    expected_output_fpath = _resolve_under_cwd_or_install(benchmark_config.dataset.jsonl_fpath).absolute()
     if output_fpath.absolute() != expected_output_fpath:
         raise ConfigError(
             f"Expected the actual prepared dataset output fpath to match the jsonl_fpath set in the config. "

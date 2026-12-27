@@ -439,6 +439,57 @@ class TestPrepareDependencies:
 
         assert limits == [7]
 
+    def test_data_written_under_the_install_root_is_accepted_from_another_folder(self, tmp_path, monkeypatch):
+        """With Gym installed as a package, a shipped preparer writes beside itself, where a run reads it (#7174)."""
+        install_root = tmp_path / "site-packages"
+        written = install_root / "benchmarks" / "b" / "data" / "b_benchmark.jsonl"
+        project = tmp_path / "project"
+        project.mkdir()
+        monkeypatch.chdir(project)
+        monkeypatch.setattr("nemo_gym.PARENT_DIR", install_root)
+
+        def prepare():
+            written.parent.mkdir(parents=True)
+            written.write_text("{}\n")
+            return written
+
+        monkeypatch.setattr(
+            "nemo_gym.server_runtime.supervisor._prepare_worker.load_preparer",
+            lambda module: SimpleNamespace(prepare=prepare),
+        )
+        benchmark = SimpleNamespace(
+            name="b", dataset=SimpleNamespace(jsonl_fpath="benchmarks/b/data/b_benchmark.jsonl")
+        )
+
+        benchmark_preparation._multiprocess_benchmark_prepare_fn((benchmark, "prepare.py", {}, None))
+
+    def test_a_stale_copy_in_the_working_folder_is_still_refused(self, tmp_path, monkeypatch):
+        """A run would read the working folder's copy, not the one the preparer just wrote."""
+        install_root = tmp_path / "site-packages"
+        written = install_root / "benchmarks" / "b" / "data" / "b_benchmark.jsonl"
+        project = tmp_path / "project"
+        stale = project / "benchmarks" / "b" / "data" / "b_benchmark.jsonl"
+        stale.parent.mkdir(parents=True)
+        stale.write_text("{}\n")
+        monkeypatch.chdir(project)
+        monkeypatch.setattr("nemo_gym.PARENT_DIR", install_root)
+
+        def prepare():
+            written.parent.mkdir(parents=True)
+            written.write_text("{}\n")
+            return written
+
+        monkeypatch.setattr(
+            "nemo_gym.server_runtime.supervisor._prepare_worker.load_preparer",
+            lambda module: SimpleNamespace(prepare=prepare),
+        )
+        benchmark = SimpleNamespace(
+            name="b", dataset=SimpleNamespace(jsonl_fpath="benchmarks/b/data/b_benchmark.jsonl")
+        )
+
+        with pytest.raises(ConfigError, match="Expected the actual prepared dataset output fpath"):
+            benchmark_preparation._multiprocess_benchmark_prepare_fn((benchmark, "prepare.py", {}, None))
+
     def test_the_time_limit_reaches_the_isolated_worker_of_each_benchmark(self, monkeypatch):
         seen = []
         monkeypatch.setattr(
